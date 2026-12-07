@@ -1,0 +1,39 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show repo files
+        run: find src -type f | sort
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.2.1
+
+      - name: Build
+        run: gradle build
+
+      - name: Show jar content
+        run: |
+          ls -la build/libs
+          for f in build/libs/*.jar; do echo "== $f"; unzip -l "$f" | tail -40; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LunexHUD-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
