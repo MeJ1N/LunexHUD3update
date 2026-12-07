@@ -1,0 +1,396 @@
+package dev.lunex.hud;
+
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.particle.DustParticleEffect;
+import net.minecraft.particle.ParticleEffect;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+public class LunexFeatures {
+
+    private static final Random RNG = new Random();
+
+    public static final String[] KILL_STYLES = {"Молния", "Души", "Фейерверк", "Тотем", "Огонь", "Сердца"};
+    public static final String[] WEATHER_NAMES = {"Авто", "Ясно", "Дождь", "Гроза"};
+
+    // particle colours
+    private static final ParticleEffect LINE = new DustParticleEffect(0xA58BFF, 0.4f);
+    private static final ParticleEffect LAND = new DustParticleEffect(0xFF5555, 0.6f);
+    private static final ParticleEffect CRYSTAL_A = new DustParticleEffect(0xB07CFF, 1.0f);
+    private static final ParticleEffect CRYSTAL_B = new DustParticleEffect(0x6FE7FF, 1.0f);
+    private static final ParticleEffect BEAM = new DustParticleEffect(0xE0489E, 1.2f);
+    private static final ParticleEffect BOLT = new DustParticleEffect(0xD6E6FF, 1.4f);
+
+    private static boolean addedNightVision = false;
+    private static int tickCount = 0;
+
+    // entities we hit or aimed at recently (for kill effect)
+    private static final Map<Entity, Integer> tracked = new HashMap<>();
+
+    // Target ESP
+    private static Entity espTarget = null;
+    private static int espTicks = 0;
+
+    // active lightning bolts: x, y, z, ticks left
+    private static final List<double[]> bolts = new ArrayList<>();
+
+    // target info panel
+    private static Entity infoTarget = null;
+    private static int infoTicks = 0;
+
+    // entities we just hit (hit particles are spawned on the next tick)
+    private static final List<Entity> hitQueue = new ArrayList<>();
+
+    // saved game options for the optimization toggles
+    private static boolean prevNoShadows = false;
+    private static boolean savedShadows = true;
+
+    /** Called when the player attacks an entity. */
+    public static void onAttack(Entity e) {
+        espTarget = e;
+        espTicks = 100; // 5 seconds
+        tracked.put(e, 100);
+        infoTarget = e;
+        infoTicks = 100;
+        hitQueue.add(e);
+    }
+
+    public static Entity getInfoTarget() {
+        return infoTarget;
+    }
+
+    public static boolean isOurNightVision(StatusEffectInstance e) {
+        return addedNightVision && e.getEffectType().equals(StatusEffects.NIGHT_VISION);
+    }
+
+    /** Clears the fire flag on the local player (used every tick and every frame). */
+    public static void clearFire(MinecraftClient mc) {
+        if (!LunexSettings.noFire || mc.player == null) return;
+        if (mc.player.isOnFire()) {
+            mc.player.setFireTicks(0);
+            mc.player.setOnFire(false);
+        }
+    }
+
+    /** Applies / restores the game options controlled by the optimization toggles. */
+    private static void syncOptions(MinecraftClient mc) {
+        if (LunexSettings.noShadows != prevNoShadows) {
+            if (LunexSettings.noShadows) {
+                savedShadows = mc.options.getEntityShadows().getValue();
+                mc.options.getEntityShadows().setValue(false);
+            } else {
+                mc.options.getEntityShadows().setValue(savedShadows);
+            }
+            prevNoShadows = LunexSettings.noShadows;
+        }
+    }
+
+    public static void tick(MinecraftClient mc) {
+        syncOptions(mc);
+        ClientPlayerEntity p = mc.player;
+        if (p == null || mc.world == null) {
+            tracked.clear();
+            bolts.clear();
+            hitQueue.clear();
+            infoTarget = null;
+            espTarget = null;
+            addedNightVision = false;
+            return;
+        }
+        tickCount++;
+
+        // ---- Fullbright (client-side night vision, no icon, no particles)
+        if (LunexSettings.fullbright) {
+            StatusEffectInstance cur = p.getStatusEffect(StatusEffects.NIGHT_VISION);
+            if (cur == null || (addedNightVision && cur.getDuration() < 2000)) {
+                p.addStatusEffect(new StatusEffectInstance(StatusEffects.NIGHT_VISION, 20000, 0, false, false, false));
+                addedNightVision = true;
+            }
+        } else if (addedNightVision) {
+            p.removeStatusEffect(StatusEffects.NIGHT_VISION);
+            addedNightVision = false;
+        }
+
+        // ---- No fire overlay
+        clearFire(mc);
+
+        // ---- remember whoever we are aiming at
+        Entity aimed = mc.targetedEntity;
+        if (aimed instanceof LivingEntity && aimed != p && aimed.isAlive()) {
+            espTarget = aimed;
+            espTicks = Math.max(espTicks, 30);
+            tracked.put(aimed, 100);
+            infoTarget = aimed;
+            infoTicks = Math.max(infoTicks, 40);
+        }
+        if (infoTarget != null) {
+            infoTicks--;
+            if (infoTicks <= 0 || infoTarget.isRemoved()) infoTarget = null;
+        }
+
+        // ---- hit particles
+        for (Entity he : hitQueue) {
+            if (LunexSettings.hitParticles && he.isAlive()) spawnHit(mc, he);
+        }
+        hitQueue.clear();
+
+        // ---- Target ESP: crystals orbiting the target
+        if (espTarget != null) {
+            if (!LunexSettings.targetEsp || espTicks <= 0 || espTarget.isRemoved() || !espTarget.isAlive()) {
+                espTarget = null;
+            } else {
+                spawnCrystals(mc, espTarget);
+                espTicks--;
+            }
+        }
+
+        // ---- Kill effect: lightning + victim vanishes
+        Iterator<Map.Entry<Entity, Integer>> it = tracked.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Entity, Integer> en = it.next();
+            Entity e = en.getKey();
+            int left = en.getValue() - 1;
+            if (left <= 0 || e.isRemoved()) {
+                it.remove();
+                continue;
+            }
+            en.setValue(left);
+            if (LunexSettings.killEffect && e instanceof LivingEntity le && le.getHealth() <= 0.0f) {
+                it.remove();
+                killEffect(mc, le);
+            }
+        }
+        Iterator<double[]> bit = bolts.iterator();
+        while (bit.hasNext()) {
+            double[] b = bit.next();
+            spawnBolt(mc, b[0], b[1], b[2]);
+            b[3] -= 1;
+            if (b[3] <= 0) bit.remove();
+        }
+
+        // ---- Weather (client side only)
+        if (LunexSettings.weatherMode != 0) {
+            float rain = LunexSettings.weatherMode >= 2 ? 1.0f : 0.0f;
+            float thunder = LunexSettings.weatherMode == 3 ? 1.0f : 0.0f;
+            mc.world.setRainGradient(rain);
+            mc.world.setThunderGradient(thunder);
+        }
+
+        // ---- Waypoint beams
+        if (LunexSettings.waypointsShow && LunexSettings.waypointBeam && tickCount % 3 == 0) {
+            spawnWaypointBeams(mc, p);
+        }
+
+        // ---- Projectile trajectory
+        if (LunexSettings.trajectory && (!LunexSettings.ecoParticles || tickCount % 2 == 0)) {
+            spawnTrajectory(mc, p);
+        }
+    }
+
+    // ------------------------------------------------------------------ Target ESP
+
+    private static void spawnCrystals(MinecraftClient mc, Entity e) {
+        double h = e.getHeight();
+        double r = e.getWidth() * 0.5 + 0.55;
+        double t = tickCount * 0.16;
+        int n = LunexSettings.ecoParticles ? 2 : 4;
+        for (int i = 0; i < n; i++) {
+            double a = t + i * (Math.PI * 2.0 / n);
+            double yy = e.getY() + h * (0.5 + 0.5 * Math.sin(t * 0.7 + i * 1.7));
+            double px = e.getX() + Math.cos(a) * r;
+            double pz = e.getZ() + Math.sin(a) * r;
+            ParticleEffect fx = (i % 2 == 0) ? CRYSTAL_A : CRYSTAL_B;
+            mc.particleManager.addParticle(fx, px, yy, pz, 0.0, 0.0, 0.0);
+        }
+    }
+
+    // ------------------------------------------------------------------ Kill effect
+
+    private static void killEffect(MinecraftClient mc, LivingEntity e) {
+        double x = e.getX();
+        double y = e.getY();
+        double z = e.getZ();
+        double h = e.getHeight();
+        double w = e.getWidth();
+
+        // victim vanishes (client side only)
+        mc.world.removeEntity(e.getId(), Entity.RemovalReason.DISCARDED);
+
+        int style = LunexSettings.killStyle;
+        int n = LunexSettings.ecoParticles ? 1 : 2;
+        switch (style) {
+            case 1 -> burst(mc, x, y, z, w, h, ParticleTypes.SOUL, ParticleTypes.SOUL_FIRE_FLAME, 14 * n, 0.12);
+            case 2 -> burst(mc, x, y, z, w, h, ParticleTypes.FIREWORK, ParticleTypes.END_ROD, 20 * n, 0.25);
+            case 3 -> burst(mc, x, y, z, w, h, ParticleTypes.TOTEM_OF_UNDYING, ParticleTypes.END_ROD, 20 * n, 0.3);
+            case 4 -> burst(mc, x, y, z, w, h, ParticleTypes.FLAME, ParticleTypes.LARGE_SMOKE, 18 * n, 0.08);
+            case 5 -> burst(mc, x, y, z, w, h, ParticleTypes.HEART, ParticleTypes.HAPPY_VILLAGER, 10 * n, 0.1);
+            default -> {
+                bolts.add(new double[]{x, y, z, 8});
+                mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 1.0f, 0.8f));
+            }
+        }
+
+        int poofs = LunexSettings.ecoParticles ? 10 : 24;
+        for (int i = 0; i < poofs; i++) {
+            mc.particleManager.addParticle(ParticleTypes.POOF,
+                    x + (RNG.nextDouble() - 0.5) * w * 1.5,
+                    y + RNG.nextDouble() * h,
+                    z + (RNG.nextDouble() - 0.5) * w * 1.5,
+                    (RNG.nextDouble() - 0.5) * 0.1, 0.05, (RNG.nextDouble() - 0.5) * 0.1);
+        }
+    }
+
+    private static void burst(MinecraftClient mc, double x, double y, double z, double w, double h,
+                              ParticleEffect a, ParticleEffect b, int count, double up) {
+        for (int i = 0; i < count; i++) {
+            ParticleEffect fx = (i % 2 == 0) ? a : b;
+            mc.particleManager.addParticle(fx,
+                    x + (RNG.nextDouble() - 0.5) * w * 1.5,
+                    y + RNG.nextDouble() * h,
+                    z + (RNG.nextDouble() - 0.5) * w * 1.5,
+                    (RNG.nextDouble() - 0.5) * 0.25, up * (0.5 + RNG.nextDouble()), (RNG.nextDouble() - 0.5) * 0.25);
+        }
+    }
+
+    private static void spawnBolt(MinecraftClient mc, double bx, double by, double bz) {
+        double top = 24.0;
+        double sx = 0.0;
+        double sz = 0.0;
+        double step = LunexSettings.ecoParticles ? 0.9 : 0.6;
+        for (double yy = by + top; yy > by; yy -= step) {
+            sx = (sx + (RNG.nextDouble() - 0.5) * 0.7) * 0.9;
+            sz = (sz + (RNG.nextDouble() - 0.5) * 0.7) * 0.9;
+            double frac = (yy - by) / top;
+            double x = bx + sx * (0.2 + frac);
+            double z = bz + sz * (0.2 + frac);
+            mc.particleManager.addParticle(BOLT, x, yy, z, 0.0, 0.0, 0.0);
+            if (RNG.nextInt(3) == 0) {
+                mc.particleManager.addParticle(ParticleTypes.ELECTRIC_SPARK, x, yy, z, 0.0, 0.0, 0.0);
+            }
+        }
+        // flash at the ground
+        for (int i = 0; i < 6; i++) {
+            mc.particleManager.addParticle(ParticleTypes.ELECTRIC_SPARK,
+                    bx + (RNG.nextDouble() - 0.5), by + RNG.nextDouble() * 1.5, bz + (RNG.nextDouble() - 0.5),
+                    (RNG.nextDouble() - 0.5) * 0.3, 0.1, (RNG.nextDouble() - 0.5) * 0.3);
+        }
+    }
+
+    // ------------------------------------------------------------------ Waypoints
+
+    private static void spawnWaypointBeams(MinecraftClient mc, ClientPlayerEntity p) {
+        double step = LunexSettings.ecoParticles ? 2.0 : 1.2;
+        for (LunexWaypoints.Waypoint w : LunexWaypoints.LIST) {
+            double dx = w.x + 0.5 - p.getX();
+            double dz = w.z + 0.5 - p.getZ();
+            if (dx * dx + dz * dz > 64.0 * 64.0) continue;
+            for (double yy = w.y; yy < w.y + 24.0; yy += step) {
+                mc.particleManager.addParticle(BEAM, w.x + 0.5, yy, w.z + 0.5, 0.0, 0.0, 0.0);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Hit particles
+
+    private static void spawnHit(MinecraftClient mc, Entity e) {
+        int n = LunexSettings.ecoParticles ? 6 : 14;
+        double cy = e.getY() + e.getHeight() * 0.6;
+        for (int i = 0; i < n; i++) {
+            ParticleEffect fx = (i % 2 == 0) ? ParticleTypes.CRIT : CRYSTAL_A;
+            mc.particleManager.addParticle(fx, e.getX(), cy, e.getZ(),
+                    (RNG.nextDouble() - 0.5) * 0.6, RNG.nextDouble() * 0.35, (RNG.nextDouble() - 0.5) * 0.6);
+        }
+    }
+
+    // ------------------------------------------------------------------ Trajectory
+
+    private static boolean isThrowable(ItemStack s) {
+        return s.isOf(Items.ENDER_PEARL) || s.isOf(Items.SNOWBALL) || s.isOf(Items.EGG);
+    }
+
+    private static void spawnTrajectory(MinecraftClient mc, ClientPlayerEntity p) {
+        double speed;
+        double gravity;
+        ItemStack active = p.isUsingItem() ? p.getActiveItem() : ItemStack.EMPTY;
+        if (active.isOf(Items.BOW)) {
+            float charge = Math.min(p.getItemUseTime() / 20.0f, 1.0f);
+            float f = (charge * charge + charge * 2.0f) / 3.0f;
+            if (f < 0.1f) return;
+            speed = f * 3.0;
+            gravity = 0.05;
+        } else if (active.isOf(Items.TRIDENT)) {
+            speed = 2.5;
+            gravity = 0.05;
+        } else if (isThrowable(p.getMainHandStack()) || isThrowable(p.getOffHandStack())) {
+            speed = 1.5;
+            gravity = 0.03;
+        } else {
+            return;
+        }
+
+        double yr = Math.toRadians(p.getYaw());
+        double pr = Math.toRadians(p.getPitch());
+        Vec3d vel = new Vec3d(-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)).multiply(speed);
+        Vec3d pos = new Vec3d(p.getX(), p.getEyeY() - 0.1, p.getZ());
+        Vec3d eye = new Vec3d(p.getX(), p.getEyeY(), p.getZ());
+
+        double spacing = LunexSettings.ecoParticles ? 1.0 : 0.6;
+        int maxPoints = 40;
+        int points = 0;
+        double acc = 0.0;
+
+        for (int i = 0; i < 60; i++) {
+            Vec3d next = pos.add(vel);
+            BlockHitResult hit = mc.world.raycast(new RaycastContext(pos, next,
+                    RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, p));
+            boolean hitBlock = hit.getType() != HitResult.Type.MISS;
+            Vec3d end = hitBlock ? hit.getPos() : next;
+
+            Vec3d seg = end.subtract(pos);
+            double len = seg.length();
+            if (len > 1.0E-4) {
+                Vec3d dir = seg.multiply(1.0 / len);
+                while (acc <= len && points < maxPoints) {
+                    Vec3d q = pos.add(dir.multiply(acc));
+                    // skip dots right in front of the camera so the line never covers the view
+                    if (q.distanceTo(eye) > 2.0) {
+                        mc.particleManager.addParticle(LINE, q.x, q.y, q.z, 0.0, 0.0, 0.0);
+                        points++;
+                    }
+                    acc += spacing;
+                }
+                acc -= len;
+            }
+            if (hitBlock) {
+                for (int k = 0; k < 8; k++) {
+                    double a = k * (Math.PI * 2.0 / 8.0);
+                    mc.particleManager.addParticle(LAND,
+                            end.x + Math.cos(a) * 0.3, end.y + 0.05, end.z + Math.sin(a) * 0.3, 0.0, 0.0, 0.0);
+                }
+                break;
+            }
+            if (next.y < -70.0) break;
+            pos = next;
+            vel = vel.multiply(0.99).add(0.0, -gravity, 0.0);
+        }
+    }
+}

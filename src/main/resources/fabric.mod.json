@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "lunexhud",
+  "version": "${version}",
+  "name": "Lunex HUD",
+  "description": "Top panel with Lunex Visuals logo, FPS, ping and coordinates, plus built-in PulseStyle visuals.",
+  "authors": ["Lunex Visuals"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.lunex.hud.LunexHudClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
