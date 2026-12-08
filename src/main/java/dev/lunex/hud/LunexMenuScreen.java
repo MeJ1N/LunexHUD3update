@@ -95,7 +95,7 @@ public class LunexMenuScreen extends Screen {
                 () -> LunexSettings.weatherMode = (LunexSettings.weatherMode + 1) % LunexFeatures.WEATHER_NAMES.length));
         // tab 3: Метки
         entries.add(new Entry("Показывать метки", 3, () -> LunexSettings.waypointsShow, v -> LunexSettings.waypointsShow = v, null));
-        entries.add(new Entry("Луч в мире", 3, () -> LunexSettings.waypointBeam, v -> LunexSettings.waypointBeam = v, null));
+        entries.add(new Entry("Линия в мире", 3, () -> LunexSettings.waypointBeam, v -> LunexSettings.waypointBeam = v, null));
         entries.add(new Entry("Метка здесь", 3, null, null, this::markHere));
         entries.add(new Entry("Удалить последнюю", 3, null, null, this::removeLastMark));
         entries.add(new Entry("Очистить все", 3, null, null, this::clearMarks));
@@ -220,7 +220,7 @@ public class LunexMenuScreen extends Screen {
         ctx.fill(px + 1, py + 1, px + panelW - 1, py + 34, 0xF0101218);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, px + 8, py + 6, 0f, 0f,
                 LOGO_W, LOGO_H, LOGO_TEX_W, LOGO_TEX_H, LOGO_TEX_W, LOGO_TEX_H);
-        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 6", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
+        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 8", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
         ctx.drawTextWithShadow(font, TAB_NAMES[tab], px + 8 + LOGO_W + 8, py + 19, 0xFFFFFFFF);
 
         // tabs

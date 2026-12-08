@@ -53,8 +53,10 @@ public class LunexHudClient implements ClientModInitializer {
             LunexFeatures.clearFire(MinecraftClient.getInstance());
             render(context);
             renderEffects(context);
+            renderTargetEsp(context);
             renderTargetInfo(context);
             renderArmor(context);
+            renderWaypointLines(context);
             renderWaypoints(context);
         });
 
@@ -148,23 +150,187 @@ public class LunexHudClient implements ClientModInitializer {
         if (!LunexSettings.armorHud || mc.player == null || mc.options.hudHidden) return;
         TextRenderer font = mc.textRenderer;
 
-        int x = ctx.getScaledWindowWidth() - 22;
-        int y = ctx.getScaledWindowHeight() / 2 - 40;
+        // a row of four slots just to the left of the hotbar (and of the off-hand slot)
+        int slotW = 20;
+        int x = ctx.getScaledWindowWidth() / 2 - 91 - 34 - ARMOR_SLOTS.length * slotW;
+        int y = ctx.getScaledWindowHeight() - 26;
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack s = mc.player.getEquippedStack(slot);
-            if (s.isEmpty()) continue;
-            ctx.fill(x - 2, y - 2, x + 18, y + 20, PANEL_BG);
-            ctx.drawItem(s, x, y);
-            if (s.isDamageable()) {
-                int max = Math.max(s.getMaxDamage(), 1);
-                float r = Math.max(0.0f, Math.min((max - s.getDamage()) / (float) max, 1.0f));
-                int color = r > 0.6f ? 0xFF5ECF1D : (r > 0.3f ? 0xFFE8C21A : 0xFFE5483C);
-                ctx.fill(x, y + 17, x + 16, y + 19, 0xFF000000);
-                ctx.fill(x, y + 17, x + Math.round(16 * r), y + 19, color);
-                String txt = Math.round(r * 100) + "%";
-                ctx.drawTextWithShadow(font, txt, x - 6 - font.getWidth(txt), y + 5, color);
+            if (!s.isEmpty()) {
+                ctx.fill(x - 2, y - 2, x + 18, y + 20, PANEL_BG);
+                ctx.drawItem(s, x, y);
+                if (s.isDamageable()) {
+                    int max = Math.max(s.getMaxDamage(), 1);
+                    float r = Math.max(0.0f, Math.min((max - s.getDamage()) / (float) max, 1.0f));
+                    int color = r > 0.6f ? 0xFF5ECF1D : (r > 0.3f ? 0xFFE8C21A : 0xFFE5483C);
+                    ctx.fill(x, y + 17, x + 16, y + 19, 0xFF000000);
+                    ctx.fill(x, y + 17, x + Math.round(16 * r), y + 19, color);
+                    String txt = Math.round(r * 100) + "%";
+                    ctx.drawTextWithShadow(font, txt, x + (16 - font.getWidth(txt)) / 2, y - 12, color);
+                }
             }
-            y += 24;
+            x += slotW;
+        }
+    }
+
+    /** Target ESP: glowing orange crescents orbiting the target (screen space, no particles). */
+    private static void renderTargetEsp(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!LunexSettings.targetEsp || mc.player == null || mc.options.hudHidden) return;
+        Entity t = LunexFeatures.getEspTarget();
+        if (t == null) return;
+
+        double[] cam = new double[3];
+        double[] pos = new double[3];
+        LunexFeatures.getCamera(cam);
+        LunexFeatures.getTargetPos(pos);
+
+        double yr = Math.toRadians(mc.player.getYaw());
+        double pr = Math.toRadians(mc.player.getPitch());
+        double[] f = {-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)};
+        double[] r = {-Math.cos(yr), 0.0, -Math.sin(yr)};
+        double[] u = {
+            r[1] * f[2] - r[2] * f[1],
+            r[2] * f[0] - r[0] * f[2],
+            r[0] * f[1] - r[1] * f[0]
+        };
+
+        int sw = ctx.getScaledWindowWidth();
+        int sh = ctx.getScaledWindowHeight();
+        double tanHalf = Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
+        double aspect = sw / (double) sh;
+
+        double h = t.getHeight();
+        double w = t.getWidth();
+        double[] c = toCam(pos[0] - cam[0], pos[1] + h * 0.5 - cam[1], pos[2] - cam[2], r, u, f);
+        if (c[2] < NEAR) return;
+        int[] ctr = project(c, tanHalf, aspect, sw, sh);
+
+        double pxPerBlock = (sh / 2.0) / (c[2] * tanHalf);
+        double radius = Math.max(0.6, w * 0.95) * pxPerBlock;
+        double vert = h * 0.5 * pxPerBlock;
+        double time = System.nanoTime() / 1.0e9;
+        int segs = 24;
+
+        for (int orbit = 0; orbit < 2; orbit++) {
+            double tilt = orbit == 0 ? 0.6 : -0.6;
+            double speed = orbit == 0 ? 2.6 : -2.2;
+            double head = time * speed + orbit * Math.PI;
+            double dir = Math.signum(speed);
+            for (int i = segs - 1; i >= 0; i--) {
+                double a = head - dir * i * 0.10;
+                double ex = Math.cos(a) * radius;
+                double ey = Math.sin(a) * vert * 0.55;
+                double rx = ex * Math.cos(tilt) - ey * Math.sin(tilt);
+                double ry = ex * Math.sin(tilt) + ey * Math.cos(tilt);
+                int x = ctr[0] + (int) Math.round(rx);
+                int y = ctr[1] + (int) Math.round(ry);
+
+                double k = 1.0 - i / (double) segs;                 // 1 at the head, 0 at the tail
+                double depth = 0.55 + 0.45 * Math.sin(a);           // parts behind the target are dimmer
+                int alpha = (int) Math.round(255.0 * k * k * depth);
+                if (alpha < 6) continue;
+                int size = Math.max(1, (int) Math.round((0.04 + 0.13 * k) * pxPerBlock));
+                int glow = size * 3;
+
+                ctx.fill(x - glow / 2, y - glow / 2, x - glow / 2 + glow, y - glow / 2 + glow,
+                        ((alpha / 5) << 24) | 0xFF5A00);
+                ctx.fill(x - size / 2, y - size / 2, x - size / 2 + size, y - size / 2 + size,
+                        (alpha << 24) | (i < 4 ? 0xFFD27A : 0xFF8A1F));
+            }
+        }
+    }
+
+    private static final double LINE_HEIGHT = 16.0;
+    private static final double NEAR = 0.3;
+    private static final int LINE_COLOR = 0xFFE0489E;
+
+    private static double[] toCam(double dx, double dy, double dz, double[] r, double[] u, double[] f) {
+        return new double[]{
+            dx * r[0] + dy * r[1] + dz * r[2],
+            dx * u[0] + dy * u[1] + dz * u[2],
+            dx * f[0] + dy * f[1] + dz * f[2]
+        };
+    }
+
+    private static int[] project(double[] c, double tanHalf, double aspect, int sw, int sh) {
+        double nx = c[0] / (c[2] * tanHalf * aspect);
+        double ny = c[1] / (c[2] * tanHalf);
+        return new int[]{
+            (int) Math.round(sw / 2.0 + nx * sw / 2.0),
+            (int) Math.round(sh / 2.0 - ny * sh / 2.0)
+        };
+    }
+
+    /** Draws every waypoint as a straight vertical line with a diamond and a label (screen space, no particles). */
+    private static void renderWaypointLines(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!LunexSettings.waypointsShow || !LunexSettings.waypointBeam || mc.player == null || mc.options.hudHidden) return;
+        if (LunexWaypoints.LIST.isEmpty()) return;
+        TextRenderer font = mc.textRenderer;
+
+        double[] cam = new double[3];
+        LunexFeatures.getCamera(cam);
+        double yr = Math.toRadians(mc.player.getYaw());
+        double pr = Math.toRadians(mc.player.getPitch());
+        double[] f = {-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)};
+        double[] r = {-Math.cos(yr), 0.0, -Math.sin(yr)};
+        double[] u = {
+            r[1] * f[2] - r[2] * f[1],
+            r[2] * f[0] - r[0] * f[2],
+            r[0] * f[1] - r[1] * f[0]
+        };
+
+        int sw = ctx.getScaledWindowWidth();
+        int sh = ctx.getScaledWindowHeight();
+        double tanHalf = Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
+        double aspect = sw / (double) sh;
+
+        for (LunexWaypoints.Waypoint w : LunexWaypoints.LIST) {
+            double dx = w.x + 0.5 - cam[0];
+            double dy = w.y - cam[1];
+            double dz = w.z + 0.5 - cam[2];
+            double[] a = toCam(dx, dy, dz, r, u, f);
+            double[] b = toCam(dx, dy + LINE_HEIGHT, dz, r, u, f);
+            if (a[2] < NEAR && b[2] < NEAR) continue;
+            boolean topVisible = b[2] >= NEAR;
+            if (a[2] < NEAR) {
+                double t = (NEAR - a[2]) / (b[2] - a[2]);
+                a = new double[]{a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, NEAR};
+            }
+            if (b[2] < NEAR) {
+                double t = (NEAR - b[2]) / (a[2] - b[2]);
+                b = new double[]{b[0] + (a[0] - b[0]) * t, b[1] + (a[1] - b[1]) * t, NEAR};
+            }
+            int[] pa = project(a, tanHalf, aspect, sw, sh);
+            int[] pb = project(b, tanHalf, aspect, sw, sh);
+
+            int lx = pb[0] - pa[0];
+            int ly = pb[1] - pa[1];
+            int n = Math.min(Math.max(Math.abs(lx), Math.abs(ly)), 3000);
+            for (int i = 0; i <= n; i++) {
+                int x = n == 0 ? pa[0] : pa[0] + (int) Math.round(lx * (double) i / n);
+                int y = n == 0 ? pa[1] : pa[1] + (int) Math.round(ly * (double) i / n);
+                if (x < 0 || x >= sw || y < 0 || y >= sh) continue;
+                ctx.fill(x, y, x + 1, y + 1, LINE_COLOR);
+            }
+
+            // diamond + label at the top end
+            int tx = pb[0];
+            int ty = pb[1];
+            if (topVisible && tx > 0 && tx < sw && ty > 0 && ty < sh) {
+                for (int k = -3; k <= 3; k++) {
+                    int half = 3 - Math.abs(k);
+                    ctx.fill(tx - half, ty + k, tx + half + 1, ty + k + 1, LINE_COLOR);
+                }
+            }
+            int dist = (int) Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
+            String label = w.name + "  " + dist + " м";
+            int tw = font.getWidth(label);
+            int lbx = Math.max(2, Math.min(tx - tw / 2, sw - tw - 6));
+            int lby = Math.max(4, Math.min(ty - 16, sh - 20));
+            ctx.fill(lbx - 3, lby - 2, lbx + tw + 3, lby + 10, PANEL_BG);
+            ctx.drawTextWithShadow(font, label, lbx, lby, VALUE);
         }
     }
 

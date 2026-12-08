@@ -37,7 +37,6 @@ public class LunexFeatures {
     private static final ParticleEffect LAND = new DustParticleEffect(0xFF5555, 0.6f);
     private static final ParticleEffect CRYSTAL_A = new DustParticleEffect(0xB07CFF, 1.0f);
     private static final ParticleEffect CRYSTAL_B = new DustParticleEffect(0x6FE7FF, 1.0f);
-    private static final ParticleEffect BEAM = new DustParticleEffect(0xE0489E, 1.2f);
     private static final ParticleEffect BOLT = new DustParticleEffect(0xD6E6FF, 1.4f);
 
     private static boolean addedNightVision = false;
@@ -57,6 +56,18 @@ public class LunexFeatures {
     private static Entity infoTarget = null;
     private static int infoTicks = 0;
 
+    // smooth position of the Target ESP entity for the HUD effect
+    private static final double[] tgtPrev = new double[3];
+    private static final double[] tgtCur = new double[3];
+    private static long tgtNanos = 0L;
+    private static Entity tgtEntity = null;
+
+    // smooth camera position for the HUD waypoint lines
+    private static final double[] camPrev = new double[3];
+    private static final double[] camCur = new double[3];
+    private static long camNanos = 0L;
+    private static boolean camInit = false;
+
     // entities we just hit (hit particles are spawned on the next tick)
     private static final List<Entity> hitQueue = new ArrayList<>();
 
@@ -72,6 +83,60 @@ public class LunexFeatures {
         infoTarget = e;
         infoTicks = 100;
         hitQueue.add(e);
+    }
+
+    private static void trackTarget(Entity e) {
+        if (tgtEntity != e) {
+            tgtEntity = e;
+            tgtCur[0] = e.getX();
+            tgtCur[1] = e.getY();
+            tgtCur[2] = e.getZ();
+            System.arraycopy(tgtCur, 0, tgtPrev, 0, 3);
+        } else {
+            System.arraycopy(tgtCur, 0, tgtPrev, 0, 3);
+            tgtCur[0] = e.getX();
+            tgtCur[1] = e.getY();
+            tgtCur[2] = e.getZ();
+        }
+        tgtNanos = System.nanoTime();
+    }
+
+    /** Current Target ESP entity, or null when there is none. */
+    public static Entity getEspTarget() {
+        if (espTarget != null && espTicks > 0 && !espTarget.isRemoved() && espTarget.isAlive()) return espTarget;
+        return null;
+    }
+
+    /** Target position smoothed between two client ticks. */
+    public static void getTargetPos(double[] out) {
+        double t = Math.max(0.0, Math.min((System.nanoTime() - tgtNanos) / 50000000.0, 1.0));
+        for (int i = 0; i < 3; i++) {
+            out[i] = tgtPrev[i] + (tgtCur[i] - tgtPrev[i]) * t;
+        }
+    }
+
+    private static void updateCamera(ClientPlayerEntity p) {
+        if (!camInit) {
+            camCur[0] = p.getX();
+            camCur[1] = p.getEyeY();
+            camCur[2] = p.getZ();
+            System.arraycopy(camCur, 0, camPrev, 0, 3);
+            camInit = true;
+        } else {
+            System.arraycopy(camCur, 0, camPrev, 0, 3);
+            camCur[0] = p.getX();
+            camCur[1] = p.getEyeY();
+            camCur[2] = p.getZ();
+        }
+        camNanos = System.nanoTime();
+    }
+
+    /** Camera position smoothed between two client ticks (for per-frame HUD drawing). */
+    public static void getCamera(double[] out) {
+        double t = Math.max(0.0, Math.min((System.nanoTime() - camNanos) / 50000000.0, 1.0));
+        for (int i = 0; i < 3; i++) {
+            out[i] = camPrev[i] + (camCur[i] - camPrev[i]) * t;
+        }
     }
 
     public static Entity getInfoTarget() {
@@ -111,12 +176,14 @@ public class LunexFeatures {
             tracked.clear();
             bolts.clear();
             hitQueue.clear();
+            camInit = false;
             infoTarget = null;
             espTarget = null;
             addedNightVision = false;
             return;
         }
         tickCount++;
+        updateCamera(p);
 
         // ---- Fullbright (client-side night vision, no icon, no particles)
         if (LunexSettings.fullbright) {
@@ -158,7 +225,7 @@ public class LunexFeatures {
             if (!LunexSettings.targetEsp || espTicks <= 0 || espTarget.isRemoved() || !espTarget.isAlive()) {
                 espTarget = null;
             } else {
-                spawnCrystals(mc, espTarget);
+                trackTarget(espTarget);
                 espTicks--;
             }
         }
@@ -195,11 +262,6 @@ public class LunexFeatures {
             mc.world.setThunderGradient(thunder);
         }
 
-        // ---- Waypoint beams
-        if (LunexSettings.waypointsShow && LunexSettings.waypointBeam && tickCount % 3 == 0) {
-            spawnWaypointBeams(mc, p);
-        }
-
         // ---- Projectile trajectory
         if (LunexSettings.trajectory && (!LunexSettings.ecoParticles || tickCount % 2 == 0)) {
             spawnTrajectory(mc, p);
@@ -207,21 +269,6 @@ public class LunexFeatures {
     }
 
     // ------------------------------------------------------------------ Target ESP
-
-    private static void spawnCrystals(MinecraftClient mc, Entity e) {
-        double h = e.getHeight();
-        double r = e.getWidth() * 0.5 + 0.55;
-        double t = tickCount * 0.16;
-        int n = LunexSettings.ecoParticles ? 2 : 4;
-        for (int i = 0; i < n; i++) {
-            double a = t + i * (Math.PI * 2.0 / n);
-            double yy = e.getY() + h * (0.5 + 0.5 * Math.sin(t * 0.7 + i * 1.7));
-            double px = e.getX() + Math.cos(a) * r;
-            double pz = e.getZ() + Math.sin(a) * r;
-            ParticleEffect fx = (i % 2 == 0) ? CRYSTAL_A : CRYSTAL_B;
-            mc.particleManager.addParticle(fx, px, yy, pz, 0.0, 0.0, 0.0);
-        }
-    }
 
     // ------------------------------------------------------------------ Kill effect
 
@@ -296,18 +343,6 @@ public class LunexFeatures {
     }
 
     // ------------------------------------------------------------------ Waypoints
-
-    private static void spawnWaypointBeams(MinecraftClient mc, ClientPlayerEntity p) {
-        double step = LunexSettings.ecoParticles ? 2.0 : 1.2;
-        for (LunexWaypoints.Waypoint w : LunexWaypoints.LIST) {
-            double dx = w.x + 0.5 - p.getX();
-            double dz = w.z + 0.5 - p.getZ();
-            if (dx * dx + dz * dz > 64.0 * 64.0) continue;
-            for (double yy = w.y; yy < w.y + 24.0; yy += step) {
-                mc.particleManager.addParticle(BEAM, w.x + 0.5, yy, w.z + 0.5, 0.0, 0.0, 0.0);
-            }
-        }
-    }
 
     // ------------------------------------------------------------------ Hit particles
 
