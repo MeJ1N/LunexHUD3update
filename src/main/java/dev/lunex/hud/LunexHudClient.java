@@ -41,7 +41,9 @@ public class LunexHudClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        LunexSettings.load();
         LunexWaypoints.load();
+        LunexFriends.load();
         LunexCommands.register();
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
@@ -51,8 +53,10 @@ public class LunexHudClient implements ClientModInitializer {
 
         HudElementRegistry.addLast(Identifier.of("lunexhud", "panel"), (context, tickCounter) -> {
             LunexFeatures.clearFire(MinecraftClient.getInstance());
+            renderAmbience(context);
             render(context);
             renderEffects(context);
+            renderDamageNumbers(context);
             renderTargetEsp(context);
             renderTargetInfo(context);
             renderArmor(context);
@@ -136,7 +140,7 @@ public class LunexHudClient implements ClientModInitializer {
 
         ctx.fill(x, y, x + w, y + h, PANEL_BG);
         ctx.fill(x, y, x + w, y + 1, PANEL_EDGE);
-        ctx.drawCenteredTextWithShadow(font, Text.literal(name), x + w / 2, y + 4, VALUE);
+        ctx.drawCenteredTextWithShadow(font, Text.literal(name), x + w / 2, y + 4, LunexFriends.isFriend(le) ? 0xFF5ECF1D : VALUE);
         int bx = x + 6;
         int bw = w - 12;
         int by = y + 15;
@@ -179,6 +183,11 @@ public class LunexHudClient implements ClientModInitializer {
         if (!LunexSettings.targetEsp || mc.player == null || mc.options.hudHidden) return;
         Entity t = LunexFeatures.getEspTarget();
         if (t == null) return;
+
+        boolean friend = LunexFriends.isFriend(t);
+        int glowRgb = friend ? 0x00C040 : 0xFF5A00;
+        int headRgb = friend ? 0xA8FFC0 : 0xFFD27A;
+        int bodyRgb = friend ? 0x2EE06A : 0xFF8A1F;
 
         double[] cam = new double[3];
         double[] pos = new double[3];
@@ -234,10 +243,56 @@ public class LunexHudClient implements ClientModInitializer {
                 int glow = size * 3;
 
                 ctx.fill(x - glow / 2, y - glow / 2, x - glow / 2 + glow, y - glow / 2 + glow,
-                        ((alpha / 5) << 24) | 0xFF5A00);
+                        ((alpha / 5) << 24) | glowRgb);
                 ctx.fill(x - size / 2, y - size / 2, x - size / 2 + size, y - size / 2 + size,
-                        (alpha << 24) | (i < 4 ? 0xFFD27A : 0xFF8A1F));
+                        (alpha << 24) | (i < 4 ? headRgb : bodyRgb));
             }
+        }
+    }
+
+    /** Ambience: a soft colour filter over the world (it does not change the in-game time). */
+    private static void renderAmbience(DrawContext ctx) {
+        int mode = LunexSettings.ambience;
+        if (mode <= 0 || mode >= LunexFeatures.AMBIENCE_COLORS.length) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player == null) return;
+        ctx.fill(0, 0, ctx.getScaledWindowWidth(), ctx.getScaledWindowHeight(), LunexFeatures.AMBIENCE_COLORS[mode]);
+    }
+
+    /** Floating damage numbers above the target (screen space). */
+    private static void renderDamageNumbers(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!LunexSettings.damageNumbers || mc.player == null || mc.options.hudHidden || LunexFeatures.DAMAGE.isEmpty()) return;
+        TextRenderer font = mc.textRenderer;
+
+        double[] cam = new double[3];
+        LunexFeatures.getCamera(cam);
+        double yr = Math.toRadians(mc.player.getYaw());
+        double pr = Math.toRadians(mc.player.getPitch());
+        double[] f = {-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)};
+        double[] r = {-Math.cos(yr), 0.0, -Math.sin(yr)};
+        double[] u = {
+            r[1] * f[2] - r[2] * f[1],
+            r[2] * f[0] - r[0] * f[2],
+            r[0] * f[1] - r[1] * f[0]
+        };
+
+        int sw = ctx.getScaledWindowWidth();
+        int sh = ctx.getScaledWindowHeight();
+        double tanHalf = Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
+        double aspect = sw / (double) sh;
+        long now = System.nanoTime();
+
+        for (LunexFeatures.DamageNumber d : LunexFeatures.DAMAGE) {
+            double t = (now - d.born) / 1.4e9;
+            if (t < 0.0 || t > 1.0) continue;
+            double[] c = toCam(d.x - cam[0], d.y + t * 0.9 - cam[1], d.z - cam[2], r, u, f);
+            if (c[2] < NEAR) continue;
+            int[] pt = project(c, tanHalf, aspect, sw, sh);
+            int alpha = (int) Math.round(255.0 * (1.0 - t * t));
+            if (alpha < 8) continue;
+            int tw = font.getWidth(d.text);
+            ctx.drawTextWithShadow(font, d.text, pt[0] - tw / 2, pt[1] - 4, (alpha << 24) | d.rgb);
         }
     }
 
@@ -290,6 +345,7 @@ public class LunexHudClient implements ClientModInitializer {
             double dx = w.x + 0.5 - cam[0];
             double dy = w.y - cam[1];
             double dz = w.z + 0.5 - cam[2];
+            if (LunexSettings.waypointRange && dx * dx + dy * dy + dz * dz > 40000.0) continue;
             double[] a = toCam(dx, dy, dz, r, u, f);
             double[] b = toCam(dx, dy + LINE_HEIGHT, dz, r, u, f);
             if (a[2] < NEAR && b[2] < NEAR) continue;
@@ -350,7 +406,12 @@ public class LunexHudClient implements ClientModInitializer {
         List<LunexWaypoints.Waypoint> sorted = new ArrayList<>(LunexWaypoints.LIST);
         sorted.sort(Comparator.comparingDouble(w ->
                 (w.x + 0.5 - px) * (w.x + 0.5 - px) + (w.z + 0.5 - pz) * (w.z + 0.5 - pz)));
+        if (LunexSettings.waypointRange) {
+            sorted.removeIf(wp -> (wp.x + 0.5 - px) * (wp.x + 0.5 - px) + (wp.y - py) * (wp.y - py)
+                    + (wp.z + 0.5 - pz) * (wp.z + 0.5 - pz) > 40000.0);
+        }
         int count = Math.min(sorted.size(), 5);
+        if (count == 0) return;
 
         String[] lines = new String[count];
         int[] colors = new int[count];

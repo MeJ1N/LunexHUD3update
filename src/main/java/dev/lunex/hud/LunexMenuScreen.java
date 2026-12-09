@@ -29,7 +29,7 @@ public class LunexMenuScreen extends Screen {
     private static final int[] TAB_COLORS = {0xFF7B3FF2, 0xFFE5483C, 0xFF3FA9F5, 0xFFE0489E, 0xFF27B5A6, 0xFFF29A1F};
     private static final int TAB_COUNT = 6;
 
-    private static final int ROWS = 3;
+    private static final int ROWS = 4;
     private static final int COLS = 2;
 
     private static class Entry {
@@ -86,11 +86,17 @@ public class LunexMenuScreen extends Screen {
         entries.add(new Entry("Target ESP", 1, () -> LunexSettings.targetEsp, v -> LunexSettings.targetEsp = v, null));
         entries.add(new Entry("Траектория", 1, () -> LunexSettings.trajectory, v -> LunexSettings.trajectory = v, null));
         entries.add(new Entry("Эффект убийства", 1, () -> LunexSettings.killEffect, v -> LunexSettings.killEffect = v, null));
+        entries.add(new Entry("Цифры урона", 1, () -> LunexSettings.damageNumbers, v -> LunexSettings.damageNumbers = v, null));
         entries.add(new Entry("Частицы удара", 1, () -> LunexSettings.hitParticles, v -> LunexSettings.hitParticles = v, null));
         // tab 1 extra: kill style
         entries.add(new Entry(() -> "Эффект: " + LunexFeatures.KILL_STYLES[LunexSettings.killStyle], 1,
                 () -> LunexSettings.killStyle = (LunexSettings.killStyle + 1) % LunexFeatures.KILL_STYLES.length));
+        // tab 1 extra: friends
+        entries.add(new Entry(() -> "Друзья: " + LunexFriends.count() + " (сброс)", 1,
+                () -> { LunexFriends.clear(); status = "Список друзей очищен"; }));
         // tab 2: Мир
+        entries.add(new Entry(() -> "Ambience: " + LunexFeatures.AMBIENCE_NAMES[LunexSettings.ambience], 2,
+                () -> LunexSettings.ambience = (LunexSettings.ambience + 1) % LunexFeatures.AMBIENCE_NAMES.length));
         entries.add(new Entry(() -> "Погода: " + LunexFeatures.WEATHER_NAMES[LunexSettings.weatherMode], 2,
                 () -> LunexSettings.weatherMode = (LunexSettings.weatherMode + 1) % LunexFeatures.WEATHER_NAMES.length));
         // tab 3: Метки
@@ -105,6 +111,10 @@ public class LunexMenuScreen extends Screen {
         entries.add(new Entry("Окно 16:5", 4, null, null, () -> setRatio(16, 5)));
         // tab 4: Оптимизация
         entries.add(new Entry("Эко-частицы", 5, () -> LunexSettings.ecoParticles, v -> LunexSettings.ecoParticles = v, null));
+        entries.add(new Entry("Дальность 8 чанков", 5, () -> LunexSettings.viewCap, v -> LunexSettings.viewCap = v, null));
+        entries.add(new Entry("Симуляция 6 чанков", 5, () -> LunexSettings.simCap, v -> LunexSettings.simCap = v, null));
+        entries.add(new Entry("Лёгкая траектория", 5, () -> LunexSettings.lightTrajectory, v -> LunexSettings.lightTrajectory = v, null));
+        entries.add(new Entry("Метки до 200 м", 5, () -> LunexSettings.waypointRange, v -> LunexSettings.waypointRange = v, null));
         entries.add(new Entry("Без теней", 5, () -> LunexSettings.noShadows, v -> LunexSettings.noShadows = v, null));
     }
 
@@ -154,6 +164,7 @@ public class LunexMenuScreen extends Screen {
                 } else if (e.action != null) {
                     e.action.run();
                 }
+                LunexSettings.save();
                 return;
             }
         }
@@ -220,7 +231,7 @@ public class LunexMenuScreen extends Screen {
         ctx.fill(px + 1, py + 1, px + panelW - 1, py + 34, 0xF0101218);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, px + 8, py + 6, 0f, 0f,
                 LOGO_W, LOGO_H, LOGO_TEX_W, LOGO_TEX_H, LOGO_TEX_W, LOGO_TEX_H);
-        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 8", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
+        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 10", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
         ctx.drawTextWithShadow(font, TAB_NAMES[tab], px + 8 + LOGO_W + 8, py + 19, 0xFFFFFFFF);
 
         // tabs

@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -30,6 +31,8 @@ public class LunexFeatures {
     private static final Random RNG = new Random();
 
     public static final String[] KILL_STYLES = {"Молния", "Души", "Фейерверк", "Тотем", "Огонь", "Сердца"};
+    public static final String[] AMBIENCE_NAMES = {"Выкл", "Закат", "Ночь", "Холод", "Тепло"};
+    public static final int[] AMBIENCE_COLORS = {0x00000000, 0x30FF7A1A, 0x500A1450, 0x2A3CB4FF, 0x28FFB03C};
     public static final String[] WEATHER_NAMES = {"Авто", "Ясно", "Дождь", "Гроза"};
 
     // particle colours
@@ -52,6 +55,28 @@ public class LunexFeatures {
     // active lightning bolts: x, y, z, ticks left
     private static final List<double[]> bolts = new ArrayList<>();
 
+    // floating damage numbers (drawn by the HUD)
+    public static class DamageNumber {
+        public final double x;
+        public final double y;
+        public final double z;
+        public final String text;
+        public final int rgb;
+        public final long born;
+
+        DamageNumber(double x, double y, double z, String text, int rgb, long born) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.text = text;
+            this.rgb = rgb;
+            this.born = born;
+        }
+    }
+
+    public static final List<DamageNumber> DAMAGE = new ArrayList<>();
+    private static final Map<Entity, Float> lastHealth = new HashMap<>();
+
     // target info panel
     private static Entity infoTarget = null;
     private static int infoTicks = 0;
@@ -72,8 +97,10 @@ public class LunexFeatures {
     private static final List<Entity> hitQueue = new ArrayList<>();
 
     // saved game options for the optimization toggles
+    private static boolean prevViewCap = false;
+    private static boolean prevSimCap = false;
     private static boolean prevNoShadows = false;
-    private static boolean savedShadows = true;
+    private static boolean optionsInit = false;
 
     /** Called when the player attacks an entity. */
     public static void onAttack(Entity e) {
@@ -113,6 +140,19 @@ public class LunexFeatures {
         for (int i = 0; i < 3; i++) {
             out[i] = tgtPrev[i] + (tgtCur[i] - tgtPrev[i]) * t;
         }
+    }
+
+    private static void addDamageNumber(LivingEntity e, double dmg) {
+        String txt = Math.abs(dmg - Math.rint(dmg)) < 0.05
+                ? String.valueOf((long) Math.rint(dmg))
+                : String.format(Locale.ROOT, "%.1f", dmg);
+        int rgb = dmg >= 8.0 ? 0xFF4D3A : (dmg >= 4.0 ? 0xFFB02E : 0xFFE8C2);
+        DAMAGE.add(new DamageNumber(
+                e.getX() + (RNG.nextDouble() - 0.5) * 0.6,
+                e.getY() + e.getHeight() + 0.2,
+                e.getZ() + (RNG.nextDouble() - 0.5) * 0.6,
+                "-" + txt, rgb, System.nanoTime()));
+        if (DAMAGE.size() > 24) DAMAGE.remove(0);
     }
 
     private static void updateCamera(ClientPlayerEntity p) {
@@ -158,14 +198,52 @@ public class LunexFeatures {
 
     /** Applies / restores the game options controlled by the optimization toggles. */
     private static void syncOptions(MinecraftClient mc) {
+        if (!optionsInit) {
+            // first tick after start: re-apply limits that were saved last time
+            optionsInit = true;
+            prevNoShadows = LunexSettings.noShadows;
+            prevViewCap = LunexSettings.viewCap;
+            prevSimCap = LunexSettings.simCap;
+            if (LunexSettings.noShadows) {
+                mc.options.getEntityShadows().setValue(false);
+            }
+            if (LunexSettings.viewCap) {
+                mc.options.getViewDistance().setValue(Math.min(mc.options.getViewDistance().getValue(), 8));
+            }
+            if (LunexSettings.simCap) {
+                mc.options.getSimulationDistance().setValue(Math.min(mc.options.getSimulationDistance().getValue(), 6));
+            }
+            return;
+        }
         if (LunexSettings.noShadows != prevNoShadows) {
             if (LunexSettings.noShadows) {
-                savedShadows = mc.options.getEntityShadows().getValue();
+                LunexSettings.savedShadows = mc.options.getEntityShadows().getValue();
                 mc.options.getEntityShadows().setValue(false);
             } else {
-                mc.options.getEntityShadows().setValue(savedShadows);
+                mc.options.getEntityShadows().setValue(LunexSettings.savedShadows);
             }
             prevNoShadows = LunexSettings.noShadows;
+            LunexSettings.save();
+        }
+        if (LunexSettings.viewCap != prevViewCap) {
+            if (LunexSettings.viewCap) {
+                LunexSettings.savedView = mc.options.getViewDistance().getValue();
+                mc.options.getViewDistance().setValue(Math.min(LunexSettings.savedView, 8));
+            } else {
+                mc.options.getViewDistance().setValue(LunexSettings.savedView);
+            }
+            prevViewCap = LunexSettings.viewCap;
+            LunexSettings.save();
+        }
+        if (LunexSettings.simCap != prevSimCap) {
+            if (LunexSettings.simCap) {
+                LunexSettings.savedSim = mc.options.getSimulationDistance().getValue();
+                mc.options.getSimulationDistance().setValue(Math.min(LunexSettings.savedSim, 6));
+            } else {
+                mc.options.getSimulationDistance().setValue(LunexSettings.savedSim);
+            }
+            prevSimCap = LunexSettings.simCap;
+            LunexSettings.save();
         }
     }
 
@@ -174,6 +252,8 @@ public class LunexFeatures {
         ClientPlayerEntity p = mc.player;
         if (p == null || mc.world == null) {
             tracked.clear();
+            lastHealth.clear();
+            DAMAGE.clear();
             bolts.clear();
             hitQueue.clear();
             camInit = false;
@@ -237,15 +317,27 @@ public class LunexFeatures {
             Entity e = en.getKey();
             int left = en.getValue() - 1;
             if (left <= 0 || e.isRemoved()) {
+                lastHealth.remove(e);
                 it.remove();
                 continue;
             }
             en.setValue(left);
+            if (e instanceof LivingEntity lv) {
+                float hp = lv.getHealth() + lv.getAbsorptionAmount();
+                Float prev = lastHealth.put(e, hp);
+                if (LunexSettings.damageNumbers && prev != null && hp < prev - 0.05f) {
+                    addDamageNumber(lv, prev - hp);
+                }
+            }
             if (LunexSettings.killEffect && e instanceof LivingEntity le && le.getHealth() <= 0.0f) {
+                lastHealth.remove(e);
                 it.remove();
                 killEffect(mc, le);
             }
         }
+        final long nowNs = System.nanoTime();
+        DAMAGE.removeIf(d -> nowNs - d.born > 1400000000L);
+
         Iterator<double[]> bit = bolts.iterator();
         while (bit.hasNext()) {
             double[] b = bit.next();
@@ -388,8 +480,8 @@ public class LunexFeatures {
         Vec3d pos = new Vec3d(p.getX(), p.getEyeY() - 0.1, p.getZ());
         Vec3d eye = new Vec3d(p.getX(), p.getEyeY(), p.getZ());
 
-        double spacing = LunexSettings.ecoParticles ? 1.0 : 0.6;
-        int maxPoints = 40;
+        double spacing = (LunexSettings.ecoParticles || LunexSettings.lightTrajectory) ? 1.0 : 0.6;
+        int maxPoints = LunexSettings.lightTrajectory ? 20 : 40;
         int points = 0;
         double acc = 0.0;
 
