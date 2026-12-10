@@ -23,6 +23,8 @@ public class LunexSettings {
     public static boolean damageNumbers = false;
     // top panel size (0 = normal 1.0, 1 = small 0.5)
     public static int panelSize = 0;
+    // Lunex icon next to the nicknames of friends
+    public static boolean friendIcons = true;
     // wet ground ("Leek")
     public static boolean leek = false;
     // waypoints
@@ -84,6 +86,7 @@ public class LunexSettings {
             hitParticles = b(p, "hitParticles", hitParticles);
             damageNumbers = b(p, "damageNumbers", damageNumbers);
             leek = b(p, "leek", leek);
+            friendIcons = b(p, "friendIcons", friendIcons);
             panelSize = Math.max(0, Math.min(i(p, "panelSize", panelSize), 1));
             waypointsShow = b(p, "waypointsShow", waypointsShow);
             waypointBeam = b(p, "waypointBeam", waypointBeam);
@@ -119,6 +122,7 @@ public class LunexSettings {
             p.setProperty("hitParticles", String.valueOf(hitParticles));
             p.setProperty("damageNumbers", String.valueOf(damageNumbers));
             p.setProperty("leek", String.valueOf(leek));
+            p.setProperty("friendIcons", String.valueOf(friendIcons));
             p.setProperty("panelSize", String.valueOf(panelSize));
             p.setProperty("waypointsShow", String.valueOf(waypointsShow));
             p.setProperty("waypointBeam", String.valueOf(waypointBeam));

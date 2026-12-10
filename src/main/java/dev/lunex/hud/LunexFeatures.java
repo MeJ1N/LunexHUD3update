@@ -87,6 +87,10 @@ public class LunexFeatures {
     private static long tgtNanos = 0L;
     private static Entity tgtEntity = null;
 
+    // smooth positions of friends (entity id -> prevX, prevY, prevZ, curX, curY, curZ)
+    private static Map<Integer, double[]> friendPos = new HashMap<>();
+    private static long friendNanos = 0L;
+
     // smooth camera position for the HUD waypoint lines
     private static final double[] camPrev = new double[3];
     private static final double[] camCur = new double[3];
@@ -153,6 +157,43 @@ public class LunexFeatures {
                 e.getZ() + (RNG.nextDouble() - 0.5) * 0.6,
                 "-" + txt, rgb, System.nanoTime()));
         if (DAMAGE.size() > 24) DAMAGE.remove(0);
+    }
+
+    private static void trackFriends(MinecraftClient mc, ClientPlayerEntity p) {
+        Map<Integer, double[]> next = new HashMap<>();
+        if (LunexSettings.friendIcons && LunexFriends.count() > 0) {
+            for (var pl : mc.world.getPlayers()) {
+                if (pl == p || !LunexFriends.isFriend(pl)) continue;
+                double[] old = friendPos.get(pl.getId());
+                double[] a = new double[6];
+                a[3] = pl.getX();
+                a[4] = pl.getY();
+                a[5] = pl.getZ();
+                if (old == null) {
+                    a[0] = a[3];
+                    a[1] = a[4];
+                    a[2] = a[5];
+                } else {
+                    a[0] = old[3];
+                    a[1] = old[4];
+                    a[2] = old[5];
+                }
+                next.put(pl.getId(), a);
+            }
+        }
+        friendPos = next;
+        friendNanos = System.nanoTime();
+    }
+
+    /** Friend position smoothed between two client ticks. Returns false if the friend is not tracked. */
+    public static boolean getFriendPos(int id, double[] out) {
+        double[] a = friendPos.get(id);
+        if (a == null) return false;
+        double t = Math.max(0.0, Math.min((System.nanoTime() - friendNanos) / 50000000.0, 1.0));
+        for (int i = 0; i < 3; i++) {
+            out[i] = a[i] + (a[3 + i] - a[i]) * t;
+        }
+        return true;
     }
 
     private static void updateCamera(ClientPlayerEntity p) {
@@ -252,6 +293,7 @@ public class LunexFeatures {
         ClientPlayerEntity p = mc.player;
         if (p == null || mc.world == null) {
             tracked.clear();
+            friendPos.clear();
             lastHealth.clear();
             DAMAGE.clear();
             bolts.clear();
@@ -264,6 +306,7 @@ public class LunexFeatures {
         }
         tickCount++;
         updateCamera(p);
+        trackFriends(mc, p);
 
         // ---- Fullbright (client-side night vision, no icon, no particles)
         if (LunexSettings.fullbright) {

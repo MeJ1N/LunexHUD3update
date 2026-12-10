@@ -57,6 +57,7 @@ public class LunexHudClient implements ClientModInitializer {
             render(context);
             renderEffects(context);
             renderDamageNumbers(context);
+            renderFriendIcons(context);
             renderTargetEsp(context);
             renderTargetInfo(context);
             renderArmor(context);
@@ -293,6 +294,49 @@ public class LunexHudClient implements ClientModInitializer {
             if (alpha < 8) continue;
             int tw = font.getWidth(d.text);
             ctx.drawTextWithShadow(font, d.text, pt[0] - tw / 2, pt[1] - 4, (alpha << 24) | d.rgb);
+        }
+    }
+
+    private static final Identifier ICON = Identifier.of("lunexhud", "textures/gui/icon.png");
+
+    /** Lunex icon to the left of the nickname of every friend (screen space, placed where the name tag is). */
+    private static void renderFriendIcons(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!LunexSettings.friendIcons || mc.player == null || mc.world == null || mc.options.hudHidden) return;
+        if (LunexFriends.count() == 0) return;
+        TextRenderer font = mc.textRenderer;
+
+        double[] cam = new double[3];
+        double[] pos = new double[3];
+        LunexFeatures.getCamera(cam);
+        double yr = Math.toRadians(mc.player.getYaw());
+        double pr = Math.toRadians(mc.player.getPitch());
+        double[] f = {-Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr)};
+        double[] r = {-Math.cos(yr), 0.0, -Math.sin(yr)};
+        double[] u = {
+            r[1] * f[2] - r[2] * f[1],
+            r[2] * f[0] - r[0] * f[2],
+            r[0] * f[1] - r[1] * f[0]
+        };
+
+        int sw = ctx.getScaledWindowWidth();
+        int sh = ctx.getScaledWindowHeight();
+        double tanHalf = Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2.0);
+        double aspect = sw / (double) sh;
+
+        for (var pl : mc.world.getPlayers()) {
+            if (pl == mc.player || !LunexFriends.isFriend(pl)) continue;
+            if (!LunexFeatures.getFriendPos(pl.getId(), pos)) continue;
+            double[] c = toCam(pos[0] - cam[0], pos[1] + pl.getHeight() + 0.6 - cam[1], pos[2] - cam[2], r, u, f);
+            if (c[2] < NEAR || c[2] > 96.0) continue;
+            int[] pt = project(c, tanHalf, aspect, sw, sh);
+            double pxPerBlock = (sh / 2.0) / (c[2] * tanHalf);
+            // the real name tag is 0.025 blocks per font pixel wide
+            double textHalf = font.getWidth(pl.getDisplayName()) / 2.0 * 0.025 * pxPerBlock;
+            int size = (int) Math.max(6, Math.min(24, Math.round(0.26 * pxPerBlock)));
+            int x = (int) Math.round(pt[0] - textHalf) - size - 2;
+            int y = pt[1] - size / 2;
+            ctx.drawTexture(RenderPipelines.GUI_TEXTURED, ICON, x, y, 0f, 0f, size, size, 32, 32, 32, 32);
         }
     }
 
