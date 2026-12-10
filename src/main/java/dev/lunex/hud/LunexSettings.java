@@ -21,12 +21,16 @@ public class LunexSettings {
     public static boolean armorHud = false;
     public static boolean hitParticles = false;
     public static boolean damageNumbers = false;
+    // top panel size (0 = normal 1.0, 1 = small 0.5)
+    public static int panelSize = 0;
+    // wet ground ("Leek")
+    public static boolean leek = false;
     // waypoints
     public static boolean waypointsShow = true;
     public static boolean waypointBeam = true;
     // kill effect style (0 lightning, 1 souls, 2 fireworks, 3 totem, 4 fire, 5 hearts)
     public static int killStyle = 0;
-    // weather (0 auto, 1 clear, 2 rain, 3 thunder)
+    // weather (0 auto, 1 clear, 2 rain, 3 thunder, 4 snow)
     public static int weatherMode = 0;
     // ambience colour filter (0 off, 1 sunset, 2 night, 3 cold, 4 warm)
     public static int ambience = 0;
@@ -79,10 +83,12 @@ public class LunexSettings {
             armorHud = b(p, "armorHud", armorHud);
             hitParticles = b(p, "hitParticles", hitParticles);
             damageNumbers = b(p, "damageNumbers", damageNumbers);
+            leek = b(p, "leek", leek);
+            panelSize = Math.max(0, Math.min(i(p, "panelSize", panelSize), 1));
             waypointsShow = b(p, "waypointsShow", waypointsShow);
             waypointBeam = b(p, "waypointBeam", waypointBeam);
             killStyle = Math.max(0, Math.min(i(p, "killStyle", killStyle), 5));
-            weatherMode = Math.max(0, Math.min(i(p, "weatherMode", weatherMode), 3));
+            weatherMode = Math.max(0, Math.min(i(p, "weatherMode", weatherMode), 4));
             ambience = Math.max(0, Math.min(i(p, "ambience", ambience), 4));
             ecoParticles = b(p, "ecoParticles", ecoParticles);
             noShadows = b(p, "noShadows", noShadows);
@@ -112,6 +118,8 @@ public class LunexSettings {
             p.setProperty("armorHud", String.valueOf(armorHud));
             p.setProperty("hitParticles", String.valueOf(hitParticles));
             p.setProperty("damageNumbers", String.valueOf(damageNumbers));
+            p.setProperty("leek", String.valueOf(leek));
+            p.setProperty("panelSize", String.valueOf(panelSize));
             p.setProperty("waypointsShow", String.valueOf(waypointsShow));
             p.setProperty("waypointBeam", String.valueOf(waypointBeam));
             p.setProperty("killStyle", String.valueOf(killStyle));

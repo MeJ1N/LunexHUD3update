@@ -454,14 +454,24 @@ public class LunexHudClient implements ClientModInitializer {
         }
         String coords = mc.player.getBlockX() + ", " + mc.player.getBlockY() + ", " + mc.player.getBlockZ();
 
-        String[][] parts = {
-            {"FPS ", String.valueOf(fps)},
-            {"PING ", ping + "ms"},
-            {"XYZ ", coords}
-        };
+        // panel size: normal (1.0) or small (0.5): half-size logo, tighter spacing, no coordinates
+        boolean compact = LunexSettings.panelSize == 1;
+        int logoW = compact ? LOGO_W / 2 : LOGO_W;
+        int logoH = compact ? LOGO_H / 2 : LOGO_H;
 
-        int pad = 5;
-        int gap = 7;
+        String[][] parts = compact
+                ? new String[][]{
+                    {"FPS ", String.valueOf(fps)},
+                    {"PING ", ping + "ms"}
+                }
+                : new String[][]{
+                    {"FPS ", String.valueOf(fps)},
+                    {"PING ", ping + "ms"},
+                    {"XYZ ", coords}
+                };
+
+        int pad = compact ? 3 : 5;
+        int gap = compact ? 4 : 7;
         int sepW = 1;
 
         int textW = 0;
@@ -470,8 +480,8 @@ public class LunexHudClient implements ClientModInitializer {
             if (i < parts.length - 1) textW += gap * 2 + sepW;
         }
 
-        int panelW = pad + LOGO_W + gap + textW + pad;
-        int panelH = LOGO_H + pad * 2;
+        int panelW = pad + logoW + gap + textW + pad;
+        int panelH = Math.max(logoH, font.fontHeight) + pad * 2;
         int x = (ctx.getScaledWindowWidth() - panelW) / 2;
         int y = 3;
 
@@ -483,11 +493,11 @@ public class LunexHudClient implements ClientModInitializer {
         ctx.fill(x + panelW - 1, y, x + panelW, y + panelH, PANEL_EDGE);
 
         // logo
-        ctx.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, x + pad, y + pad, 0f, 0f,
-                LOGO_W, LOGO_H, LOGO_TEX_W, LOGO_TEX_H, LOGO_TEX_W, LOGO_TEX_H);
+        ctx.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, x + pad, y + (panelH - logoH) / 2, 0f, 0f,
+                logoW, logoH, LOGO_TEX_W, LOGO_TEX_H, LOGO_TEX_W, LOGO_TEX_H);
 
         // stats
-        int cx = x + pad + LOGO_W + gap;
+        int cx = x + pad + logoW + gap;
         int ty = y + (panelH - font.fontHeight) / 2 + 1;
         for (int i = 0; i < parts.length; i++) {
             ctx.drawTextWithShadow(font, parts[i][0], cx, ty, LABEL);
@@ -496,7 +506,7 @@ public class LunexHudClient implements ClientModInitializer {
             cx += font.getWidth(parts[i][1]);
             if (i < parts.length - 1) {
                 cx += gap;
-                ctx.fill(cx, y + pad + 3, cx + sepW, y + panelH - pad - 3, SEP);
+                ctx.fill(cx, y + (compact ? 4 : pad + 3), cx + sepW, y + panelH - (compact ? 4 : pad + 3), SEP);
                 cx += sepW + gap;
             }
         }

@@ -33,7 +33,7 @@ public class LunexFeatures {
     public static final String[] KILL_STYLES = {"Молния", "Души", "Фейерверк", "Тотем", "Огонь", "Сердца"};
     public static final String[] AMBIENCE_NAMES = {"Выкл", "Закат", "Ночь", "Холод", "Тепло"};
     public static final int[] AMBIENCE_COLORS = {0x00000000, 0x30FF7A1A, 0x500A1450, 0x2A3CB4FF, 0x28FFB03C};
-    public static final String[] WEATHER_NAMES = {"Авто", "Ясно", "Дождь", "Гроза"};
+    public static final String[] WEATHER_NAMES = {"Авто", "Ясно", "Дождь", "Гроза", "Снег"};
 
     // particle colours
     private static final ParticleEffect LINE = new DustParticleEffect(0xA58BFF, 0.4f);
@@ -348,10 +348,19 @@ public class LunexFeatures {
 
         // ---- Weather (client side only)
         if (LunexSettings.weatherMode != 0) {
-            float rain = LunexSettings.weatherMode >= 2 ? 1.0f : 0.0f;
-            float thunder = LunexSettings.weatherMode == 3 ? 1.0f : 0.0f;
+            int wm = LunexSettings.weatherMode;
+            float rain = (wm == 2 || wm == 3) ? 1.0f : 0.0f;
+            float thunder = wm == 3 ? 1.0f : 0.0f;
             mc.world.setRainGradient(rain);
             mc.world.setThunderGradient(thunder);
+            if (wm == 4) {
+                spawnSnow(mc, p);
+            }
+        }
+
+        // ---- "Leek": wet ground
+        if (LunexSettings.leek) {
+            spawnWetGround(mc, p);
         }
 
         // ---- Projectile trajectory
@@ -435,6 +444,36 @@ public class LunexFeatures {
     }
 
     // ------------------------------------------------------------------ Waypoints
+
+    // ------------------------------------------------------------------ Weather extras
+
+    private static void spawnSnow(MinecraftClient mc, ClientPlayerEntity p) {
+        int n = LunexSettings.ecoParticles ? 6 : 14;
+        for (int i = 0; i < n; i++) {
+            double x = p.getX() + (RNG.nextDouble() - 0.5) * 24.0;
+            double z = p.getZ() + (RNG.nextDouble() - 0.5) * 24.0;
+            double y = p.getY() + 4.0 + RNG.nextDouble() * 6.0;
+            mc.particleManager.addParticle(ParticleTypes.SNOWFLAKE, x, y, z,
+                    (RNG.nextDouble() - 0.5) * 0.02, -0.12, (RNG.nextDouble() - 0.5) * 0.02);
+        }
+    }
+
+    /** Small water ripples on the ground around the player: the ground looks wet. */
+    private static void spawnWetGround(MinecraftClient mc, ClientPlayerEntity p) {
+        if (tickCount % 2 != 0) return;
+        int n = LunexSettings.ecoParticles ? 3 : 7;
+        for (int i = 0; i < n; i++) {
+            double x = p.getX() + (RNG.nextDouble() - 0.5) * 16.0;
+            double z = p.getZ() + (RNG.nextDouble() - 0.5) * 16.0;
+            Vec3d from = new Vec3d(x, p.getY() + 1.0, z);
+            Vec3d to = new Vec3d(x, p.getY() - 5.0, z);
+            BlockHitResult hit = mc.world.raycast(new RaycastContext(from, to,
+                    RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, p));
+            if (hit.getType() == HitResult.Type.MISS) continue;
+            Vec3d pos = hit.getPos();
+            mc.particleManager.addParticle(ParticleTypes.RAIN, pos.x, pos.y + 0.02, pos.z, 0.0, 0.0, 0.0);
+        }
+    }
 
     // ------------------------------------------------------------------ Hit particles
 

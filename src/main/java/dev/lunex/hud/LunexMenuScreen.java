@@ -82,6 +82,8 @@ public class LunexMenuScreen extends Screen {
         entries.add(new Entry("No Fire", 0, () -> LunexSettings.noFire, v -> LunexSettings.noFire = v, null));
         entries.add(new Entry("Инфо о цели", 0, () -> LunexSettings.targetInfo, v -> LunexSettings.targetInfo = v, null));
         entries.add(new Entry("Броня на экране", 0, () -> LunexSettings.armorHud, v -> LunexSettings.armorHud = v, null));
+        entries.add(new Entry(() -> "Размер панели: " + (LunexSettings.panelSize == 0 ? "1.0" : "0.5"), 0,
+                () -> LunexSettings.panelSize = 1 - LunexSettings.panelSize));
         // tab 1: Бой
         entries.add(new Entry("Target ESP", 1, () -> LunexSettings.targetEsp, v -> LunexSettings.targetEsp = v, null));
         entries.add(new Entry("Траектория", 1, () -> LunexSettings.trajectory, v -> LunexSettings.trajectory = v, null));
@@ -99,6 +101,7 @@ public class LunexMenuScreen extends Screen {
                 () -> LunexSettings.ambience = (LunexSettings.ambience + 1) % LunexFeatures.AMBIENCE_NAMES.length));
         entries.add(new Entry(() -> "Погода: " + LunexFeatures.WEATHER_NAMES[LunexSettings.weatherMode], 2,
                 () -> LunexSettings.weatherMode = (LunexSettings.weatherMode + 1) % LunexFeatures.WEATHER_NAMES.length));
+        entries.add(new Entry("Leek (мокрая земля)", 2, () -> LunexSettings.leek, v -> LunexSettings.leek = v, null));
         // tab 3: Метки
         entries.add(new Entry("Показывать метки", 3, () -> LunexSettings.waypointsShow, v -> LunexSettings.waypointsShow = v, null));
         entries.add(new Entry("Линия в мире", 3, () -> LunexSettings.waypointBeam, v -> LunexSettings.waypointBeam = v, null));
@@ -231,7 +234,7 @@ public class LunexMenuScreen extends Screen {
         ctx.fill(px + 1, py + 1, px + panelW - 1, py + 34, 0xF0101218);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, px + 8, py + 6, 0f, 0f,
                 LOGO_W, LOGO_H, LOGO_TEX_W, LOGO_TEX_H, LOGO_TEX_W, LOGO_TEX_H);
-        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 10", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
+        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 11", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
         ctx.drawTextWithShadow(font, TAB_NAMES[tab], px + 8 + LOGO_W + 8, py + 19, 0xFFFFFFFF);
 
         // tabs
