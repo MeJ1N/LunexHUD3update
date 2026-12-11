@@ -1,5 +1,6 @@
 package dev.lunex.hud;
 
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.sound.PositionedSoundInstance;
@@ -9,6 +10,7 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.particle.BlockStateParticleEffect;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
@@ -30,7 +32,7 @@ public class LunexFeatures {
 
     private static final Random RNG = new Random();
 
-    public static final String[] KILL_STYLES = {"Молния", "Души", "Фейерверк", "Тотем", "Огонь", "Сердца"};
+    public static final String[] KILL_STYLES = {"Молния", "Души", "Фейерверк", "Тотем", "Огонь", "Сердца", "Пепел", "Лёд", "Чёрная дыра"};
     public static final String[] AMBIENCE_NAMES = {"Выкл", "Закат", "Ночь", "Холод", "Тепло"};
     public static final int[] AMBIENCE_COLORS = {0x00000000, 0x30FF7A1A, 0x500A1450, 0x2A3CB4FF, 0x28FFB03C};
     public static final String[] WEATHER_NAMES = {"Авто", "Ясно", "Дождь", "Гроза", "Снег"};
@@ -40,6 +42,7 @@ public class LunexFeatures {
     private static final ParticleEffect LAND = new DustParticleEffect(0xFF5555, 0.6f);
     private static final ParticleEffect CRYSTAL_A = new DustParticleEffect(0xB07CFF, 1.0f);
     private static final ParticleEffect CRYSTAL_B = new DustParticleEffect(0x6FE7FF, 1.0f);
+    private static final ParticleEffect ICE_BLOCK = new BlockStateParticleEffect(ParticleTypes.BLOCK, Blocks.ICE.getDefaultState());
     private static final ParticleEffect BOLT = new DustParticleEffect(0xD6E6FF, 1.4f);
 
     private static boolean addedNightVision = false;
@@ -54,6 +57,8 @@ public class LunexFeatures {
 
     // active lightning bolts: x, y, z, ticks left
     private static final List<double[]> bolts = new ArrayList<>();
+    // timed kill effects: style, x, y, z, width, height, age, total ticks
+    private static final List<double[]> timedFx = new ArrayList<>();
 
     // floating damage numbers (drawn by the HUD)
     public static class DamageNumber {
@@ -297,6 +302,7 @@ public class LunexFeatures {
             lastHealth.clear();
             DAMAGE.clear();
             bolts.clear();
+            timedFx.clear();
             hitQueue.clear();
             camInit = false;
             infoTarget = null;
@@ -381,6 +387,14 @@ public class LunexFeatures {
         final long nowNs = System.nanoTime();
         DAMAGE.removeIf(d -> nowNs - d.born > 1400000000L);
 
+        Iterator<double[]> fit = timedFx.iterator();
+        while (fit.hasNext()) {
+            double[] fx = fit.next();
+            runTimedEffect(mc, fx);
+            fx[6] += 1;
+            if (fx[6] >= fx[7]) fit.remove();
+        }
+
         Iterator<double[]> bit = bolts.iterator();
         while (bit.hasNext()) {
             double[] b = bit.next();
@@ -434,6 +448,7 @@ public class LunexFeatures {
             case 3 -> burst(mc, x, y, z, w, h, ParticleTypes.TOTEM_OF_UNDYING, ParticleTypes.END_ROD, 20 * n, 0.3);
             case 4 -> burst(mc, x, y, z, w, h, ParticleTypes.FLAME, ParticleTypes.LARGE_SMOKE, 18 * n, 0.08);
             case 5 -> burst(mc, x, y, z, w, h, ParticleTypes.HEART, ParticleTypes.HAPPY_VILLAGER, 10 * n, 0.1);
+            case 6, 7, 8 -> timedFx.add(new double[]{style, x, y, z, w, h, 0, 44});
             default -> {
                 bolts.add(new double[]{x, y, z, 8});
                 mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 1.0f, 0.8f));
@@ -459,6 +474,68 @@ public class LunexFeatures {
                     y + RNG.nextDouble() * h,
                     z + (RNG.nextDouble() - 0.5) * w * 1.5,
                     (RNG.nextDouble() - 0.5) * 0.25, up * (0.5 + RNG.nextDouble()), (RNG.nextDouble() - 0.5) * 0.25);
+        }
+    }
+
+    /** Multi-phase kill effects: 6 burns and crumbles to ash, 7 freezes and shatters, 8 is pulled into a black hole. */
+    private static void runTimedEffect(MinecraftClient mc, double[] f) {
+        int style = (int) f[0];
+        double x = f[1];
+        double y = f[2];
+        double z = f[3];
+        double w = f[4];
+        double h = f[5];
+        int age = (int) f[6];
+        int n = LunexSettings.ecoParticles ? 1 : 2;
+
+        if (style == 6) {
+            if (age < 16) {
+                burst(mc, x, y, z, w, h, ParticleTypes.FLAME, ParticleTypes.FLAME, 7 * n, 0.03);
+                if (age % 3 == 0) {
+                    burst(mc, x, y + h * 0.6, z, w, h * 0.5, ParticleTypes.LARGE_SMOKE, ParticleTypes.LARGE_SMOKE, 2 * n, 0.05);
+                }
+            } else if (age < 34) {
+                if (age == 16) {
+                    burst(mc, x, y, z, w, h, ParticleTypes.POOF, ParticleTypes.ASH, 24 * n, 0.05);
+                }
+                burst(mc, x, y, z, w, h, ParticleTypes.ASH, ParticleTypes.WHITE_ASH, 8 * n, -0.02);
+            }
+        } else if (style == 7) {
+            if (age < 14) {
+                burst(mc, x, y, z, w, h, ParticleTypes.SNOWFLAKE, ParticleTypes.END_ROD, 6 * n, 0.01);
+                burst(mc, x, y, z, w, h, ICE_BLOCK, ICE_BLOCK, 2 * n, 0.0);
+            } else if (age == 14) {
+                burst(mc, x, y, z, w, h, ICE_BLOCK, ParticleTypes.SNOWFLAKE, 40 * n, 0.2);
+            } else if (age < 30) {
+                burst(mc, x, y, z, w, h, ParticleTypes.SNOWFLAKE, ParticleTypes.SNOWFLAKE, 4 * n, -0.02);
+            }
+        } else if (style == 8) {
+            double cx = x;
+            double cy = y + h + 1.2;
+            double cz = z;
+            if (age < 40) {
+                double r = 0.9 * (1.0 - age / 60.0);
+                int ring = LunexSettings.ecoParticles ? 4 : 8;
+                for (int k = 0; k < ring; k++) {
+                    double a = age * 0.6 + k * (Math.PI * 2.0 / ring);
+                    mc.particleManager.addParticle(ParticleTypes.SMOKE,
+                            cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r, 0.0, 0.0, 0.0);
+                    if (k % 2 == 0) {
+                        mc.particleManager.addParticle(ParticleTypes.WITCH,
+                                cx + Math.cos(a) * r * 0.8, cy + 0.05, cz + Math.sin(a) * r * 0.8, 0.0, 0.0, 0.0);
+                    }
+                }
+                int pull = LunexSettings.ecoParticles ? 5 : 10;
+                for (int k = 0; k < pull; k++) {
+                    double bx = x + (RNG.nextDouble() - 0.5) * w * 1.5;
+                    double by = y + RNG.nextDouble() * h;
+                    double bz = z + (RNG.nextDouble() - 0.5) * w * 1.5;
+                    // portal particles fly from (position + velocity) to position: from the body into the hole
+                    mc.particleManager.addParticle(ParticleTypes.PORTAL, cx, cy, cz, bx - cx, by - cy, bz - cz);
+                }
+            } else if (age == 40) {
+                burst(mc, cx, cy - 0.4, cz, 1.0, 1.0, ParticleTypes.SMOKE, ParticleTypes.WITCH, 24 * n, 0.05);
+            }
         }
     }
 

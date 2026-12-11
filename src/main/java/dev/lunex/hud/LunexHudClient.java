@@ -14,6 +14,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import org.lwjgl.glfw.GLFW;
@@ -61,6 +62,7 @@ public class LunexHudClient implements ClientModInitializer {
             renderTargetEsp(context);
             renderTargetInfo(context);
             renderArmor(context);
+            renderTotemCounter(context);
             renderWaypointLines(context);
             renderWaypoints(context);
         });
@@ -295,6 +297,33 @@ public class LunexHudClient implements ClientModInitializer {
             int tw = font.getWidth(d.text);
             ctx.drawTextWithShadow(font, d.text, pt[0] - tw / 2, pt[1] - 4, (alpha << 24) | d.rgb);
         }
+    }
+
+    private static ItemStack totemStack = null;
+
+    /** Totem Counter: how many totems of undying are in the inventory (including the off-hand), right of the hotbar. */
+    private static void renderTotemCounter(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!LunexSettings.totemCounter || mc.player == null || mc.options.hudHidden) return;
+        if (totemStack == null) totemStack = new ItemStack(Items.TOTEM_OF_UNDYING);
+        TextRenderer font = mc.textRenderer;
+
+        int total = 0;
+        var inv = mc.player.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            ItemStack s = inv.getStack(i);
+            if (s.isOf(Items.TOTEM_OF_UNDYING)) total += s.getCount();
+        }
+
+        String txt = "x" + total;
+        int color = total == 0 ? 0xFFE5483C : (total == 1 ? 0xFFE8C21A : 0xFF5ECF1D);
+        int x = ctx.getScaledWindowWidth() / 2 + 91 + 30;
+        int y = ctx.getScaledWindowHeight() - 26;
+        int tw = font.getWidth(txt);
+        ctx.fill(x - 2, y - 2, x + 16 + 4 + tw + 4, y + 18, PANEL_BG);
+        ctx.fill(x - 2, y + 17, x + 16 + 4 + tw + 4, y + 18, color);
+        ctx.drawItem(totemStack, x, y);
+        ctx.drawTextWithShadow(font, txt, x + 20, y + 4, color);
     }
 
     private static final Identifier ICON = Identifier.of("lunexhud", "textures/gui/icon.png");
