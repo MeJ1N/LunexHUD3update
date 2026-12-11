@@ -29,7 +29,7 @@ public class LunexMenuScreen extends Screen {
     private static final int[] TAB_COLORS = {0xFF7B3FF2, 0xFFE5483C, 0xFF3FA9F5, 0xFFE0489E, 0xFF27B5A6, 0xFFF29A1F};
     private static final int TAB_COUNT = 6;
 
-    private static final int ROWS = 5;
+    private static final int ROWS = 4;
     private static final int COLS = 2;
 
     private static class Entry {
@@ -85,7 +85,6 @@ public class LunexMenuScreen extends Screen {
         entries.add(new Entry(() -> "Размер панели: " + (LunexSettings.panelSize == 0 ? "1.0" : "0.5"), 0,
                 () -> LunexSettings.panelSize = 1 - LunexSettings.panelSize));
         entries.add(new Entry("Иконки друзей", 0, () -> LunexSettings.friendIcons, v -> LunexSettings.friendIcons = v, null));
-        entries.add(new Entry("Totem Counter", 0, () -> LunexSettings.totemCounter, v -> LunexSettings.totemCounter = v, null));
         // tab 1: Бой
         entries.add(new Entry("Target ESP", 1, () -> LunexSettings.targetEsp, v -> LunexSettings.targetEsp = v, null));
         entries.add(new Entry("Траектория", 1, () -> LunexSettings.trajectory, v -> LunexSettings.trajectory = v, null));
@@ -236,7 +235,7 @@ public class LunexMenuScreen extends Screen {
         ctx.fill(px + 1, py + 1, px + panelW - 1, py + 34, 0xF0101218);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, px + 8, py + 6, 0f, 0f,
                 LOGO_W, LOGO_H, LOGO_TEX_W, LOGO_TEX_H, LOGO_TEX_W, LOGO_TEX_H);
-        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 14", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
+        ctx.drawTextWithShadow(font, "Lunex Visuals - Update 13", px + 8 + LOGO_W + 8, py + 8, 0xFFA58BFF);
         ctx.drawTextWithShadow(font, TAB_NAMES[tab], px + 8 + LOGO_W + 8, py + 19, 0xFFFFFFFF);
 
         // tabs

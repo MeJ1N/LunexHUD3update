@@ -21,8 +21,6 @@ public class LunexSettings {
     public static boolean armorHud = false;
     public static boolean hitParticles = false;
     public static boolean damageNumbers = false;
-    // totem counter next to the hotbar
-    public static boolean totemCounter = false;
     // top panel size (0 = normal 1.0, 1 = small 0.5)
     public static int panelSize = 0;
     // Lunex icon next to the nicknames of friends
@@ -88,7 +86,6 @@ public class LunexSettings {
             hitParticles = b(p, "hitParticles", hitParticles);
             damageNumbers = b(p, "damageNumbers", damageNumbers);
             leek = b(p, "leek", leek);
-            totemCounter = b(p, "totemCounter", totemCounter);
             friendIcons = b(p, "friendIcons", friendIcons);
             panelSize = Math.max(0, Math.min(i(p, "panelSize", panelSize), 1));
             waypointsShow = b(p, "waypointsShow", waypointsShow);
@@ -125,7 +122,6 @@ public class LunexSettings {
             p.setProperty("hitParticles", String.valueOf(hitParticles));
             p.setProperty("damageNumbers", String.valueOf(damageNumbers));
             p.setProperty("leek", String.valueOf(leek));
-            p.setProperty("totemCounter", String.valueOf(totemCounter));
             p.setProperty("friendIcons", String.valueOf(friendIcons));
             p.setProperty("panelSize", String.valueOf(panelSize));
             p.setProperty("waypointsShow", String.valueOf(waypointsShow));
